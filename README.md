@@ -22,6 +22,45 @@ If you want to hear the differences between the engines the Mr. Marvelous regist
 
 For all but TinySID (which has no settings really), you can set the SID frequency (IE: NTSC/PAL), and set the model (6581 or 8550) to emulate. A SID implementation can register multiple configurations of itself. ReSID uses this to expose its various sampling configurations.
 
+### Using jsSID from your own code
+
+All audio output runs through the bundled `js/pico.dev.js` (this pico.js layer replaced the old sink.js path — issue #1). Loading it gives you a global `pico` that auto-selects the best audio backend it can find: Web Audio, moz Audio, a Flash fallback, or a silent `nop` — `pico.env` reports which one you got.
+
+```js
+// engine + chip selection; the quality names map to engine driver names
+var player = new jsSID.SIDPlayer({
+    quality: jsSID.quality.best,      // resid_resample_interpolate
+    clock: jsSID.chip.clock.NTSC,     // PAL = 985248, NTSC = 1022730
+    model: jsSID.chip.model.MOS8580   // MOS6581 or MOS8580
+});
+player.play();   // player.stop() to halt; both use the pico layer internally
+```
+
+Available quality names (the frozen `jsSID.quality` map):
+
+| name | engine driver |
+|---|---|
+| `low` | `tinysid` |
+| `medium` | `fastsid` |
+| `good` | `resid_fast` (used by the demo default) |
+| `better` | `resid_interpolate` |
+| `best` | `resid_resample_interpolate` |
+| `broken` | `resid_resample_fast` |
+
+`jsSID.synthFactory({ quality, clock, model, sampleRate })` is the lower-level entry point; everything is optional and defaults to PAL / MOS6581 / 44100.
+
+Audio knobs live on `pico`:
+
+```js
+pico.setup({ samplerate: 22050, cellsize: 256 });
+```
+
+- `samplerate` must be one of 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, and is silently clamped to what the active backend supports (`pico.samplerate` reads back the effective value).
+- `cellsize` must be one of 32, 64, 128, 256 and controls how finely the generator is asked to render. As noted in #7, it is the knob that changes the character of the resid emulation's clicking artifact, so it is worth experimenting with if you hear it.
+- String presets also work: `pico.setup("mobile")` (22050 with cellsize 128), `"high-res"` (cellsize 32), `"low-res"` (cellsize 256).
+
+If you plug your own generator in directly, `pico.play(generator)` expects an object exposing `process(cellL, cellR)` that fills the stereo Float32 cell buffers (values outside -1..1 are clamped), and `pico.pause()` to stop. `jsSID.SIDPlayer` and `jsSID.DMPPlayer` are both wrappers around this contract.
+
 The 6510 was adapted from tinysid. And aside from the SID, the CPU, and RAM, there is no hardware emulated aside from a simulated timer interval, either retrace based, or CIA, driven by the sample acquisition loop.
 
 There is not (yet) any support for 'digi' samples in sid files. This can be seen in the SID file Electronic Transfer which works fine but for the samples. TinySID has some dormant code, but the method VICE uses would be better, and is how FastSID and ReSID are usually paired to an implementation of digi support external to themselves.
